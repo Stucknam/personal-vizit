@@ -980,11 +980,48 @@
     return lines.join('\r\n') + '\r\n';
   }
 
-  function downloadVCard(contact) {
+  function makeVCardFile(contact) {
     const name = String(contact.name || '').trim() || 'contact';
     const vcard = buildVCard(contact);
-    const blob = new Blob([vcard], { type: 'text/vcard;charset=utf-8' });
-    downloadBlob(blob, `contact-${slugify(name, 'new')}.vcf`);
+    return new File([vcard], `contact-${slugify(name, 'new')}.vcf`, { type: 'text/vcard;charset=utf-8' });
+  }
+
+  function downloadVCard(contact) {
+    const file = makeVCardFile(contact);
+    downloadBlob(file, file.name);
+  }
+
+  function isMobileBrowser() {
+    const ua = navigator.userAgent || '';
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+    if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+    return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+
+  function canShareVCard(file) {
+    if (!isMobileBrowser()) return false;
+    try {
+      return typeof navigator.share === 'function'
+        && typeof navigator.canShare === 'function'
+        && navigator.canShare({ files: [file] });
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function shareOrDownloadVCard(contact) {
+    const file = makeVCardFile(contact);
+    if (canShareVCard(file)) {
+      try {
+        await navigator.share({ files: [file], title: 'Контакт: ' + (contact.name || 'визитка') });
+        return 'shared';
+      } catch (error) {
+        if (error && error.name === 'AbortError') return 'cancelled';
+        console.warn('Web Share недоступен, скачиваем .vcf:', error);
+      }
+    }
+    downloadBlob(file, file.name);
+    return 'downloaded';
   }
 
   function scanContact() {
@@ -1272,7 +1309,7 @@
       if (formatted && formatted !== input.value) input.value = formatted;
     });
 
-    $('addContactBtn').addEventListener('click', () => {
+    $('addContactBtn').addEventListener('click', async () => {
       const contact = scanContact();
       if (!contact.name && !contact.phone) {
         setScanStatus('Добавьте хотя бы имя или телефон, чтобы сохранить контакт.', 'error');
@@ -1284,13 +1321,31 @@
         $('scanEmail').focus();
         return;
       }
-      downloadVCard(contact);
+      const button = $('addContactBtn');
+      if (button.disabled) return;
+      button.disabled = true;
+      let result;
+      try {
+        result = await shareOrDownloadVCard(contact);
+      } finally {
+        button.disabled = false;
+      }
       const note = $('contactSavedNote');
-      note.textContent = 'Файл .vcf скачан. На телефоне откройте его — откроется форма «Новый контакт», останется нажать «Сохранить».';
-      note.className = 'status success';
+      if (result === 'shared') {
+        note.textContent = 'Контакт передан в системное меню «Поделиться». Выберите «Контакты» или другое приложение и подтвердите сохранение.';
+        note.className = 'status success';
+        toast('Выберите «Контакты» в меню «Поделиться»');
+      } else if (result === 'cancelled') {
+        note.textContent = 'Сохранение контакта отменено.';
+        note.className = 'status';
+        toast('Сохранение отменено');
+      } else {
+        note.textContent = 'Файл .vcf скачан. На телефоне откройте его — откроется форма «Новый контакт», останется нажать «Сохранить».';
+        note.className = 'status success';
+        toast('Контакт .vcf скачан');
+      }
       note.hidden = false;
-      $('contactSavedNote').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
-      toast('Контакт .vcf скачан');
+      note.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
     });
 
     document.addEventListener('visibilitychange', () => {
