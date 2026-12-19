@@ -730,13 +730,42 @@
   }
 
   function makeOcrCanvas(source) {
-    const canvas = makeCanvasFromSource(source, 1800);
+    const sourceWidth = source.videoWidth || source.naturalWidth || source.width || 1;
+    const sourceHeight = source.videoHeight || source.naturalHeight || source.height || 1;
+    const maxSide = Math.max(sourceWidth, sourceHeight);
+    let scale = 1;
+    if (maxSide > 1800) scale = 1800 / maxSide;
+    else if (maxSide < 1600) scale = Math.min(2.5, 1600 / maxSide);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const data = image.data;
+    const histogram = new Uint32Array(256);
     for (let i = 0; i < data.length; i += 4) {
       const gray = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
-      const value = Math.max(0, Math.min(255, Math.round((gray - 128) * 1.12 + 128 + 4)));
+      data[i] = gray;
+      data[i + 1] = gray;
+      data[i + 2] = gray;
+      histogram[gray] += 1;
+    }
+    let half = (data.length / 4) / 2;
+    let median = 0;
+    for (let g = 0; g < 256; g += 1) {
+      half -= histogram[g];
+      if (half <= 0) {
+        median = g;
+        break;
+      }
+    }
+    const invert = median < 100;
+    for (let i = 0; i < data.length; i += 4) {
+      let value = Math.max(0, Math.min(255, Math.round((data[i] - 128) * 1.12 + 128 + 4)));
+      if (invert) value = 255 - value;
       data[i] = value;
       data[i + 1] = value;
       data[i + 2] = value;
@@ -784,32 +813,130 @@
   }
 
   // ---------- Business card parsing ----------
-  const POSITION_RE = /(директор|менеджер|разработчик|дизайнер|основатель|основательница|руководитель|специалист|инженер|аналитик|маркетолог|бухгалтер|юрист|консультант|координатор|ассистент|владелец|партн[её]р|президент|вице|главный|старший|младший|продуктовый|арт-?директор|креативный|технический|коммерческий|генеральный|редактор|продюсер|архитектор|менеджер|офис-менеджер|ceo|cto|cfo|coo|cmo|founder|co-?founder|manager|director|designer|developer|engineer|specialist|analyst|consultant|assistant|owner|partner|lead|head|chief|marketing|sales|editor|architect)/i;
-  const COMPANY_RE = /(ооо|оао|зао|пао|\bип\b|\bано\b|\bнко\b|компания|группа|студия|агентство|банк|университет|институт|школа|академия|лаборатория|сервис|центр|studio|group|company|agency|bank|university|institute|school|lab|labs|digital|tech|soft|systems|solutions|\binc\b|\bltd\b|\bllc\b|\bcorp\b|gmbh)/i;
+  const POSITION_RE = /(директор|менеджер|разработчик|программист|дизайнер|основатель|основательница|руководитель|специалист|инженер|аналитик|маркетолог|бухгалтер|юрист|консультант|координатор|ассистент|владелец|партн[её]р|президент|вице|главный|старший|младший|продуктовый|арт-?директор|креативный|технический|коммерческий|генеральный|редактор|продюсер|архитектор|преподаватель|доцент|профессор|заведующ\w*|декан|ректор|врач|медсестр\w*|тестировщик|верстальщик|копирайтер|фотограф|видеограф|оператор|мастер|техник|механик|водитель|повар|администратор|секретарь|продавец|кассир|экономист|финансист|аудитор|логист|тренер|советник|эксперт|стаж[её]р|практикант|фрилансер|предприниматель|учредитель|заместитель|начальник|методист|воспитатель|психолог|педагог|учитель|научный\s+сотрудник|ceo|cto|cfo|coo|cmo|founder|co-?founder|manager|director|designer|developer|engineer|specialist|analyst|consultant|assistant|owner|partner|lead|head|chief|marketing|sales|editor|architect|teacher|professor|lecturer|researcher|scientist|student|intern|freelancer|entrepreneur)/i;
+  const COMPANY_RE = /(ооо|оао|зао|пао|(?<![\p{L}\p{N}])(?:OOO|O0O|000|AHO|AНO|3AO|3A0|OAO|OАO|ПAO)(?![\p{L}\p{N}])|(?<![\p{L}])ип(?![\p{L}])|(?<![\p{L}])ано(?![\p{L}])|(?<![\p{L}])нко(?![\p{L}])|компания|организация|фирма|группа|холдинг|студия|агентство|банк|университет|институт|академия|школа|лицей|гимназия|колледж|лаборатория|сервис|центр|фонд|ассоциация|союз|studio|group|company|agency|bank|university|institute|school|college|academy|lab|labs|digital|tech|soft|systems?|solutions?|media|bureau|office|store|shop|market|clinic|hospital|fund|foundation|association|union|\binc\b|\bltd\b|\bllc\b|\bcorp\b|gmbh)/iu;
+  const ADDRESS_RE = /(?<![\p{L}])(?:ул\.?\s|улица(?![\p{L}])|пр-?т(?![\p{L}])|проспект(?![\p{L}])|пер\.?\s|переулок(?![\p{L}])|наб\.?\s|набережная(?![\p{L}])|шоссе(?![\p{L}])|бульвар(?![\p{L}])|б-р(?![\p{L}])|пл\.?\s|площадь(?![\p{L}])|д\.\s*\d|дом\s+\d|корп\.?\s*\d|стр\.?\s*\d|оф\.?\s*\d|офис\s+\d|кв\.?\s*\d|этаж(?![\p{L}])|г\.\s*[А-ЯЁA-Z]|город\s+[А-ЯЁA-Z]|россия(?![\p{L}])|индекс(?![\p{L}])|\d{6}(?!\d))/iu;
+  const LABEL_NAME_RE = /^(?:фио|имя(?:\s+и\s+фамилия)?|name)\s*[:\-–—]\s*(.+)$/i;
+  const LABEL_POSITION_RE = /^(?:должность|позиция|position|job\s*title)\s*[:\-–—]\s*(.+)$/i;
+  const LABEL_COMPANY_RE = /^(?:компания|организация|место\s+работы|company|organization|employer)\s*[:\-–—]\s*(.+)$/i;
+  const CYR_LOOKALIKES = {
+    а: 'a', А: 'A', е: 'e', Е: 'E', о: 'o', О: 'O', р: 'p', Р: 'P',
+    с: 'c', С: 'C', у: 'y', У: 'Y', х: 'x', Х: 'X', і: 'i', І: 'I',
+    ѕ: 's', Ѕ: 'S', ј: 'j', Ј: 'J',
+  };
+  const FILE_EXT_RE = /\.(?:jpe?g|png|gif|bmp|webp|svg|pdf|docx?|xlsx?|pptx?|txt|zip|rar|exe|mp[34]|avi|mov)$/i;
+
+  const SCRIPT_TO_LATIN = {
+    А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', У: 'Y', Х: 'X', І: 'I', Ѕ: 'S', Ј: 'J',
+    а: 'a', е: 'e', к: 'k', о: 'o', п: 'n', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ѕ: 's', ј: 'j',
+  };
+  const SCRIPT_TO_CYRILLIC = {
+    A: 'А', B: 'В', E: 'Е', K: 'К', M: 'М', H: 'Н', O: 'О', P: 'Р', C: 'С', T: 'Т', Y: 'У', X: 'Х',
+    a: 'а', e: 'е', k: 'к', o: 'о', p: 'р', c: 'с', y: 'у', x: 'х',
+  };
+
+  function fixLatinLookalikes(value) {
+    return String(value || '').replace(/[аАеЕоОрРсСуУхХіІѕЅјЈ]/g, (ch) => CYR_LOOKALIKES[ch] || ch);
+  }
+
+  function normalizeMixedScript(value) {
+    const text = String(value || '');
+    const letters = text.match(/\p{L}/gu) || [];
+    if (!letters.length) return text;
+    let cyrillic = 0;
+    let latin = 0;
+    letters.forEach((ch) => {
+      if (/[А-ЯЁа-яё]/.test(ch)) cyrillic += 1;
+      else if (/[A-Za-z]/.test(ch)) latin += 1;
+    });
+    if (!cyrillic || !latin || cyrillic === latin) return text;
+    const toLatin = latin > cyrillic;
+    const map = toLatin ? SCRIPT_TO_LATIN : SCRIPT_TO_CYRILLIC;
+    const sourceRe = toLatin ? /[А-ЯЁа-яё]/g : /[A-Za-z]/g;
+    return text.replace(/\S+/g, (token) => {
+      const sourceLetters = token.match(sourceRe);
+      if (!sourceLetters) return token;
+      if (sourceLetters.some((ch) => !map[ch])) return token;
+      return token.replace(sourceRe, (ch) => map[ch]);
+    });
+  }
 
   function cleanOcrLines(rawText) {
     return String(rawText || '')
       .replace(/\r/g, '')
       .split('\n')
+      .flatMap((line) => line.split(/\t+|\s{4,}|\s*[|•·]\s*/))
       .map((line) => line
         .replace(/[ \t]+/g, ' ')
         .replace(/^[|•·*_=~\-–—]+/g, '')
         .replace(/[|•·*_=~\-–—]+$/g, '')
-        .replace(/^[a-z]{1,4}[a-z'’`~|._-]*\s+(?=[А-ЯЁA-Z][а-яёa-z])/u, '')
+        .replace(/^[a-z]{1,4}['’`~|._-][a-z'’`~|._-]*\s+(?=[А-ЯЁA-Z][а-яёa-z])/u, '')
         .trim())
-      .filter((line) => line && /[\p{L}\p{N}]/u.test(line));
+      .filter((line) => line && /[\p{L}\p{N}]/u.test(line) && !/^[a-z]{1,4}['’`~|._-][a-z'’`~|._-]*$/i.test(line));
   }
 
   function extractEmail(text) {
-    const match = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-    return match ? match[0].replace(/[.,;:]+$/g, '') : '';
+    const raw = fixLatinLookalikes(String(text || ''));
+    const matches = raw.match(/[A-Za-z0-9_%+-]+(?:\s*\.\s*[A-Za-z0-9_%+-]+)*\s*@\s*[A-Za-z0-9-]+(?:\s*[.,]\s*[A-Za-z0-9-]+)+/g) || [];
+    for (const candidate of matches) {
+      const compact = candidate.replace(/\s+/g, '').replace(/[.,;:]+$/g, '');
+      const atIndex = compact.indexOf('@');
+      if (atIndex <= 0) continue;
+      const local = compact.slice(0, atIndex);
+      let domain = compact.slice(atIndex + 1).replace(/,/g, '.');
+      if (!domain) continue;
+      domain = domain.replace(/\.ry$/i, '.ru').replace(/\.c0m$/i, '.com');
+      const tld = domain.split('.').pop() || '';
+      if (!/^[A-Za-z]{2,24}$/.test(tld)) continue;
+      if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(domain)) continue;
+      const result = `${local}@${domain}`;
+      if (result.length > 254) continue;
+      return result.toLowerCase();
+    }
+    return '';
   }
 
   function extractSite(text) {
-    const match = text.match(/(?:https?:\/\/|www\.)[^\s,;]+/i);
-    if (!match) return '';
-    const normalized = normalizeUrl(match[0].replace(/[.,;:]+$/g, ''));
-    return normalized ? siteLabel(normalized) : '';
+    const raw = fixLatinLookalikes(String(text || ''));
+    const withoutEmails = raw.replace(/[A-Za-z0-9._%+-]+\s*@\s*[A-Za-z0-9-]+(?:\s*\.\s*[A-Za-z0-9-]+)+/g, ' ');
+
+    const tryCandidate = (value) => {
+      let candidate = String(value || '').trim()
+        .replace(/^[«»"'(\[]+/, '')
+        .replace(/[.,;:!?)\]»"']+$/g, '');
+      if (!candidate) return '';
+      candidate = candidate
+        .replace(/^(?:сайт|site|web|веб|портфолио)\s*[:\-–—]\s*/i, '')
+        .replace(/^[:\-–—\s]+/, '');
+      if (!candidate || FILE_EXT_RE.test(candidate.split(/[\/?#]/)[0])) return '';
+      if (!/[a-zа-яё0-9]\.[a-zа-яё0-9]/i.test(candidate)) return '';
+      const normalized = normalizeUrl(candidate);
+      return normalized ? siteLabel(normalized) : '';
+    };
+
+    const explicitPatterns = [
+      /(?:https?:\/\/|www\.)[^\s,;]+/gi,
+      /(?:^|[\s(])(?:сайт|site|web|веб|портфолио)\s*[:\-–—]\s*([^\s,;)]+)/gi,
+    ];
+    for (const pattern of explicitPatterns) {
+      let match;
+      while ((match = pattern.exec(withoutEmails))) {
+        const label = tryCandidate(match[1] !== undefined ? match[1] : match[0]);
+        if (label) return label;
+      }
+    }
+
+    const domainRe = /(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24})(?:\/[^\s,;)]*)?/gi;
+    let domainMatch;
+    while ((domainMatch = domainRe.exec(withoutEmails))) {
+      const candidate = domainMatch[0];
+      const before = domainMatch.index > 0 ? withoutEmails[domainMatch.index - 1] : '';
+      const after = withoutEmails[domainMatch.index + candidate.length] || '';
+      if (/[@\w.-]/.test(before) || /[@\w-]/.test(after)) continue;
+      const label = tryCandidate(candidate);
+      if (label) return label;
+    }
+    return '';
   }
 
   function extractPhone(text) {
@@ -834,109 +961,208 @@
   }
 
   function isLikelyName(line) {
-    if (!line || /\d/.test(line)) return false;
-    if (POSITION_RE.test(line) || COMPANY_RE.test(line)) return false;
+    if (!line || line.length > 60) return false;
+    if (/\d/.test(line) || /[@/\\]/.test(line)) return false;
+    if (POSITION_RE.test(line) || COMPANY_RE.test(line) || ADDRESS_RE.test(line)) return false;
     const words = line.split(/\s+/).filter(Boolean);
     if (words.length < 2 || words.length > 4) return false;
     const letters = line.replace(/[^\p{L}]/gu, '');
-    if (letters.length < 3) return false;
+    if (letters.length < 4) return false;
     const capitalized = words.filter((word) => /^[A-ZА-ЯЁ]/.test(word)).length;
-    return capitalized >= Math.min(2, words.length);
+    if (capitalized < 2) return false;
+    const stopWords = words.filter((word) => /^(ул|улица|г|город|тел|телефон|email|e-?mail|сайт|www|http|https|ооо|оао|зао|пао|ип|офис|дом|кв|корп|стр|отдел|департамент)$/i.test(word));
+    return stopWords.length === 0;
+  }
+
+  function scoreNameCandidate(line, index) {
+    if (!isLikelyName(line)) return -1;
+    const words = line.split(/\s+/).filter(Boolean);
+    let score = 4;
+    if (words.length === 2 || words.length === 3) score += 2;
+    else if (words.length === 4) score += 1;
+    if (/^[А-ЯЁA-Z][а-яёa-z]+(?:-[А-ЯЁA-Z]?[а-яёa-z]+)?(?:\s+[А-ЯЁA-Z][а-яёa-z]+(?:-[А-ЯЁA-Z]?[а-яёa-z]+)?){1,3}$/.test(line)) score += 2;
+    if (words.length >= 3 && /(?:ович|евич|ич|овна|евна|ична|инична)$/i.test(words[2])) score += 2;
+    if (/^[А-ЯЁA-Z]\.\s?(?:[А-ЯЁA-Z]\.\s?)?[А-ЯЁA-Z][а-яёa-z-]+$/.test(line)) score += 2;
+    if (index <= 2) score += 2;
+    if (index === 0) score += 1;
+    if (line === line.toUpperCase() && line !== line.toLowerCase()) score -= 3;
+    return score;
+  }
+
+  function isPlausiblePositionFallback(line) {
+    if (!line || line.length > 70) return false;
+    if (/\d/.test(line) || /[@/\\]/.test(line)) return false;
+    const words = line.split(/\s+/).filter(Boolean);
+    if (words.length < 2 || words.length > 6) return false;
+    if (COMPANY_RE.test(line)) return false;
+    if (/^(?:ооо|оао|зао|пао|ано|нко|ип)(?![\p{L}])/iu.test(line) || /[«»"]/.test(line)) return false;
+    if (line === line.toUpperCase()) return false;
+    return /[А-ЯЁA-Za-zа-яё]/.test(line);
+  }
+
+  function isPlausibleCompanyFallback(line) {
+    if (!line || line.length > 80) return false;
+    if (/[@/\\]/.test(line)) return false;
+    if (POSITION_RE.test(line) || ADDRESS_RE.test(line)) return false;
+    const words = line.split(/\s+/).filter(Boolean);
+    if (words.length > 8) return false;
+    const letters = line.replace(/[^\p{L}]/gu, '');
+    return letters.length >= 2;
   }
 
   function parseBusinessCard(rawText) {
-    const lines = cleanOcrLines(rawText);
-    const email = extractEmail(rawText);
-    const site = extractSite(rawText);
-    const phone = extractPhone(rawText);
+    const text = String(rawText || '');
+    const lines = cleanOcrLines(text);
+    const email = extractEmail(text);
+    const phone = extractPhone(text);
+    const site = extractSite(text);
 
     const used = new Set();
-    const isContactLine = (line) => {
-      if (email && line.toLowerCase().includes(email.toLowerCase())) return true;
-      if (site && line.toLowerCase().replace(/^https?:\/\//, '').includes(site.toLowerCase())) return true;
-      if (phone && line.includes(phone)) return true;
-      if (extractEmail(line) || extractPhone(line)) return true;
+    const contactLines = lines.map((line) => {
+      const lower = line.toLowerCase();
+      if (extractEmail(line) || extractPhone(line) || extractSite(line)) return true;
+      if (/(?:тел\.?|телефон|моб\.?|mobile|phone|e-?mail|почта)\s*[:\-–—]/i.test(line)) return true;
+      if (/(?:сайт|site|web|веб|портфолио)\s*[:\-–—]/i.test(line)) return true;
+      if (email && lower.includes(email)) return true;
+      if (site && lower.includes(site.toLowerCase())) return true;
+      if (phone && digitsOnly(line).includes(digitsOnly(phone)) && digitsOnly(line).length <= 15) return true;
       return false;
-    };
-
-    let position = '';
-    let positionIndex = -1;
-    for (let i = 0; i < lines.length; i += 1) {
-      if (isContactLine(lines[i])) continue;
-      if (POSITION_RE.test(lines[i])) {
-        position = lines[i].replace(/^[•·\-–—\s]+/, '').trim();
-        positionIndex = i;
-        break;
-      }
-    }
-    if (positionIndex >= 0) used.add(positionIndex);
-
-    let company = '';
-    for (let i = 0; i < lines.length; i += 1) {
-      if (used.has(i) || isContactLine(lines[i])) continue;
-      if (COMPANY_RE.test(lines[i])) {
-        company = lines[i];
-        used.add(i);
-        break;
-      }
-    }
+    });
+    lines.forEach((line, index) => {
+      if (contactLines[index] || ADDRESS_RE.test(line)) used.add(index);
+    });
 
     let name = '';
-    let bestNameScore = -1;
-    for (let i = 0; i < lines.length; i += 1) {
-      if (used.has(i) || isContactLine(lines[i])) continue;
-      const line = lines[i];
-      if (!isLikelyName(line)) continue;
-      let score = 0;
-      const words = line.split(/\s+/).filter(Boolean);
-      if (words.length >= 2) score += 3;
-      if (words.length === 2 || words.length === 3) score += 2;
-      if (/^[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ][а-яё-]+)?$/.test(line)) score += 2;
-      if (i <= 2) score += 2;
-      if (i === 0) score += 1;
-      if (score > bestNameScore) {
-        bestNameScore = score;
-        name = line;
-        used.add(i);
+    let position = '';
+    let company = '';
+    let nameIndex = -1;
+    let positionIndex = -1;
+    let companyIndex = -1;
+
+    // Явные подписи полей: «Должность: ...», «Компания: ...», «ФИО: ...»
+    lines.forEach((line, index) => {
+      if (used.has(index)) return;
+      let match;
+      if (!name && (match = line.match(LABEL_NAME_RE))) {
+        name = match[1].trim();
+        nameIndex = index;
+        used.add(index);
+      } else if (!position && (match = line.match(LABEL_POSITION_RE))) {
+        position = match[1].trim();
+        positionIndex = index;
+        used.add(index);
+      } else if (!company && (match = line.match(LABEL_COMPANY_RE))) {
+        company = match[1].trim();
+        companyIndex = index;
+        used.add(index);
       }
-    }
-    // Если имя не нашли, берём первую осмысленную строку без контактов
-    if (!name) {
-      for (let i = 0; i < lines.length; i += 1) {
-        if (!used.has(i) && !isContactLine(lines[i])) {
-          name = lines[i];
-          used.add(i);
-          break;
-        }
-      }
-    }
-    // Если должность не нашли по ключевым словам, берём следующую строку после имени
+    });
+
+    // Должность по ключевым словам
     if (!position) {
+      let bestScore = 0;
       for (let i = 0; i < lines.length; i += 1) {
-        if (used.has(i) || isContactLine(lines[i])) continue;
-        if (lines[i] !== name) {
+        if (used.has(i) || !POSITION_RE.test(lines[i])) continue;
+        let score = 5;
+        const wordCount = lines[i].split(/\s+/).filter(Boolean).length;
+        if (wordCount <= 6) score += 1;
+        if (/(?:отдел|департамент|управлени|направлени|(?<![\p{L}])по\s+\p{L}+)/iu.test(lines[i])) score += 1;
+        if (score > bestScore) {
+          bestScore = score;
           position = lines[i];
+          positionIndex = i;
+        }
+      }
+      if (positionIndex >= 0) used.add(positionIndex);
+    }
+
+    // Компания по ключевым словам и юридическим формам
+    if (!company) {
+      let bestScore = 0;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (used.has(i)) continue;
+        const line = lines[i];
+        if (!COMPANY_RE.test(line)) continue;
+        let score = 4;
+        if (/^(?:ооо|оао|зао|пао|ано|нко|ип)(?![\p{L}])/iu.test(line) || /[«»"]/.test(line)) score += 2;
+        if (/^[A-ZА-ЯЁ0-9\s«»"'&.-]+$/.test(line)) score += 1;
+        if (score > bestScore) {
+          bestScore = score;
+          company = line;
+          companyIndex = i;
+        }
+      }
+      if (companyIndex >= 0) used.add(companyIndex);
+    }
+
+    // Имя: только правдоподобные ФИО, без подстановки «чего угодно»
+    if (!name) {
+      let bestScore = 0;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (used.has(i)) continue;
+        const score = scoreNameCandidate(lines[i], i);
+        if (score > bestScore) {
+          bestScore = score;
+          name = lines[i];
+          nameIndex = i;
+        }
+      }
+      if (nameIndex >= 0) used.add(nameIndex);
+    }
+
+    // Если должность не распознана по словарю — берём строку между именем и компанией
+    if (!position && nameIndex >= 0) {
+      const upperBound = companyIndex > nameIndex ? companyIndex : lines.length;
+      for (let i = nameIndex + 1; i < upperBound; i += 1) {
+        if (used.has(i)) continue;
+        if (!isPlausiblePositionFallback(lines[i])) continue;
+        position = lines[i];
+        positionIndex = i;
+        used.add(i);
+        break;
+      }
+    }
+
+    // Если компания не распознана — берём ближайшую подходящую строку после должности/имени, затем до неё
+    if (!company) {
+      const startAfter = positionIndex >= 0 ? positionIndex : nameIndex;
+      if (startAfter >= 0) {
+        for (let i = startAfter + 1; i < lines.length; i += 1) {
+          if (used.has(i)) continue;
+          if (!isPlausibleCompanyFallback(lines[i])) continue;
+          company = lines[i];
+          companyIndex = i;
           used.add(i);
           break;
         }
       }
-    }
-    // Если компания не найдена, берём оставшуюся строку, если она не похожа на имя/должность
-    if (!company) {
-      for (let i = 0; i < lines.length; i += 1) {
-        if (used.has(i) || isContactLine(lines[i])) continue;
-        if (lines[i] !== name && lines[i] !== position) {
+      if (!company && positionIndex > 0) {
+        for (let i = 0; i < positionIndex; i += 1) {
+          if (used.has(i)) continue;
+          if (!isPlausibleCompanyFallback(lines[i])) continue;
           company = lines[i];
+          companyIndex = i;
           used.add(i);
           break;
         }
       }
     }
 
+    const cleanup = (value) => String(value || '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[-–—•·\s]+/, '')
+      .replace(/[-–—•·\s]+$/, '')
+      .trim();
+    const correctCompanyOcr = (value) => cleanup(value)
+      .replace(/(?<![\p{L}\p{N}])[ОO0]{3}(?![\p{L}\p{N}])/gu, 'ООО')
+      .replace(/(?<![\p{L}\p{N}])[З3][АA][ОO0](?![\p{L}\p{N}])/gu, 'ЗАО')
+      .replace(/(?<![\p{L}\p{N}])[П][АA][ОO0](?![\p{L}\p{N}])/gu, 'ПАО')
+      .replace(/(?<![\p{L}\p{N}])[АA][НH][ОO0](?![\p{L}\p{N}])/gu, 'АНО');
+
     return {
-      name: name.trim(),
-      position: position.trim(),
-      company: company.trim(),
+      name: cleanup(normalizeMixedScript(name)),
+      position: cleanup(normalizeMixedScript(position)),
+      company: correctCompanyOcr(normalizeMixedScript(company)),
       phone: phone ? formatPhoneDisplay(phone) : '',
       email: email.trim(),
     };
