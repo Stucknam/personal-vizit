@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Визитка и QR-код без приложения: заполните данные, скачайте QR с водяным знаком, сканируйте QR и визитки камерой.">
+  <meta name="theme-color" content="#f4f1e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1513" media="(prefers-color-scheme: dark)">
+  <title>Визитка — QR-код и сканер визиток</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/qrcode.js"></script>
+  <script defer src="vendor/jsQR.js"></script>
+  <script defer src="vendor/tesseract.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <header class="site-header">
+    <div class="shell header-row">
+      <a class="brand" href="#card" aria-label="Визитка — на главную">
+        <span class="brand-mark" aria-hidden="true">V</span>
+        <span class="brand-text"><strong>Визитка</strong></span>
+      </a>
+      <nav class="tabs" role="tablist" aria-label="Разделы сайта">
+        <button class="tab is-active" id="tab-card" type="button" role="tab" aria-selected="true" aria-controls="view-card" data-view="card">Моя визитка</button>
+        <button class="tab" id="tab-scanner" type="button" role="tab" aria-selected="false" aria-controls="view-scanner" tabindex="-1" data-view="scanner">Сканер</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="shell">
+    <section id="view-card" class="view" role="tabpanel" aria-labelledby="tab-card">
+      <div class="intro">
+        <h1>Ваша визитка и QR — за минуту</h1>
+      </div>
+
+      <div class="card-layout">
+        <article class="card-panel" id="cardPanel">
+          <div class="business-card" id="cardPreview">
+            <button type="button" class="edit-card-btn" id="editCardBtn" aria-label="Редактировать визитку" aria-controls="cardForm" aria-expanded="false" title="Редактировать визитку">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>Редактировать</span>
+            </button>
+
+            <div class="bc-top">
+              <span class="bc-monogram" id="bcMonogram" aria-hidden="true">АС</span>
+              <div class="bc-title">
+                <div class="bc-name" id="bcName">Анна Соколова</div>
+                <div class="bc-position" id="bcPosition">Продуктовый дизайнер</div>
+              </div>
+            </div>
+            <div class="bc-company" id="bcCompany">Card Studio</div>
+            <div class="bc-rule" aria-hidden="true"></div>
+            <div class="bc-contacts">
+              <a id="bcPhone" href="tel:+79991234567">+7 999 123-45-67</a>
+              <a id="bcEmail" href="mailto:anna@card.studio">anna@card.studio</a>
+            </div>
+            <a class="bc-site" id="bcSite" href="https://example.com" target="_blank" rel="noopener noreferrer">example.com</a>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-quiet btn-small" id="copyCardText">Копировать текст</button>
+          </div>
+        </article>
+
+        <form id="cardForm" class="panel form-panel" hidden novalidate>
+          <div class="panel-head">
+            <h2>Данные визитки</h2>
+            <button type="button" class="btn btn-quiet btn-small" id="fillSample">Пример</button>
+          </div>
+
+          <div class="form-grid">
+            <label class="field field-wide">
+              <span>Имя и фамилия <b aria-hidden="true">*</b></span>
+              <input id="name" name="name" type="text" autocomplete="name" placeholder="Анна Соколова" required aria-describedby="err-name">
+              <small class="field-error" id="err-name" aria-live="polite"></small>
+            </label>
+
+            <label class="field">
+              <span>Должность <b aria-hidden="true">*</b></span>
+              <input id="position" name="position" type="text" autocomplete="organization-title" placeholder="Продуктовый дизайнер" required aria-describedby="err-position">
+              <small class="field-error" id="err-position" aria-live="polite"></small>
+            </label>
+
+            <label class="field">
+              <span>Телефон <b aria-hidden="true">*</b></span>
+              <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" required aria-describedby="err-phone">
+              <small class="field-error" id="err-phone" aria-live="polite"></small>
+            </label>
+
+            <label class="field">
+              <span>Компания</span>
+              <input id="company" name="company" type="text" autocomplete="organization" placeholder="Card Studio">
+            </label>
+
+            <label class="field">
+              <span>Email</span>
+              <input id="email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="anna@card.studio" aria-describedby="err-email">
+              <small class="field-error" id="err-email" aria-live="polite"></small>
+            </label>
+
+            <label class="field field-wide">
+              <span>Личный сайт</span>
+              <input id="site" name="site" type="url" inputmode="url" autocomplete="url" placeholder="https://example.com" aria-describedby="err-site">
+              <small class="field-error" id="err-site" aria-live="polite"></small>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveCardButton">Готово</button>
+            <button type="button" class="btn btn-quiet" id="cancelEdit">Отмена</button>
+            <button type="button" class="btn btn-quiet" id="clearCard">Очистить</button>
+          </div>
+        </form>
+
+        <article class="panel qr-panel" id="qrPanel" aria-live="polite">
+          <div class="panel-head">
+            <h2>QR-код</h2>
+          </div>
+
+          <div class="qr-frame">
+            <canvas id="qrCanvas" width="720" height="720" role="img" aria-label="QR-код со ссылкой на личный сайт"></canvas>
+            <div class="qr-empty" id="qrEmpty" hidden>
+              <span class="qr-empty-icon" aria-hidden="true">▦</span>
+              <strong id="qrEmptyTitle">Здесь появится QR-код</strong>
+            </div>
+          </div>
+
+          <div class="qr-meta">
+            <a id="qrUrlText" class="qr-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="downloadQr">Скачать PNG</button>
+            <a class="btn btn-secondary" id="openSite" href="#" target="_blank" rel="noopener noreferrer">Открыть сайт</a>
+            <button type="button" class="btn btn-quiet" id="copyUrl">Копировать ссылку</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="view-scanner" class="view" role="tabpanel" aria-labelledby="tab-scanner" hidden>
+      <div class="intro">
+        <h1>Наведите камеру на QR или визитку</h1>
+      </div>
+
+      <div class="scanner-layout">
+        <div class="panel scanner-panel">
+          <div class="scanner-viewport" id="scannerViewport">
+            <video id="cameraVideo" playsinline muted hidden></video>
+            <img id="uploadPreview" alt="Изображение для сканирования" hidden>
+            <div id="cameraPlaceholder" class="camera-placeholder">
+              <span class="camera-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2a1 1 0 0 0 .8-.4l.7-.9a1.5 1.5 0 0 1 1.2-.6h3.2a1.5 1.5 0 0 1 1.2.6l.7.9a1 1 0 0 0 .8.4h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+              </span>
+              <p>Камера выключена</p>
+            </div>
+            <div class="scan-frame" id="scanFrame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          </div>
+
+          <div class="scanner-controls">
+            <button type="button" class="btn btn-secondary" id="toggleCamera">Включить камеру</button>
+            <label class="btn btn-quiet file-btn">Загрузить фото<input type="file" id="galleryInput" class="sr-only" accept="image/*"></label>
+            <label class="btn btn-quiet file-btn">Сфотографировать<input type="file" id="cameraInput" class="sr-only" accept="image/*" capture="environment"></label>
+          </div>
+
+          <button type="button" class="btn btn-primary scan-btn" id="scanButton">Сканировать <span aria-hidden="true">→</span></button>
+
+          <div class="status" id="scanStatus" role="status" aria-live="polite" hidden></div>
+          <div class="progress-wrap" id="ocrProgressWrap" hidden>
+            <div class="progress" role="progressbar" aria-label="Распознавание текста" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ocrProgress"><div class="progress-bar" id="ocrProgressBar"></div></div>
+            <span id="ocrProgressText">Готовим OCR…</span>
+          </div>
+        </div>
+
+        <div class="panel result-panel" id="scanResultPanel" hidden aria-live="polite">
+          <div class="result-head">
+            <h2 id="resultTitle">Ссылка найдена</h2>
+            <button type="button" class="icon-btn" id="clearResult" aria-label="Закрыть результат">×</button>
+          </div>
+
+          <div id="qrResultBody" class="result-body" hidden>
+            <p class="result-url" id="qrResultUrl"></p>
+            <div class="result-actions">
+              <a class="btn btn-primary" id="qrOpenLink" href="#" target="_blank" rel="noopener noreferrer">Открыть сайт</a>
+              <button type="button" class="btn btn-quiet" id="qrCopyText">Копировать ссылку</button>
+            </div>
+          </div>
+
+          <div id="textResultBody" class="result-body" hidden>
+            <p class="result-url" id="qrTextContent"></p>
+            <div class="result-actions">
+              <button type="button" class="btn btn-primary" id="copyQrText">Копировать текст</button>
+            </div>
+          </div>
+
+          <div id="contactResultBody" class="result-body" hidden>
+            <div class="form-grid form-grid-compact">
+              <label class="field">
+                <span>Имя</span>
+                <input id="scanName" type="text" placeholder="Имя и фамилия">
+              </label>
+              <label class="field">
+                <span>Должность</span>
+                <input id="scanPosition" type="text" placeholder="Должность">
+              </label>
+              <label class="field">
+                <span>Компания</span>
+                <input id="scanCompany" type="text" placeholder="Компания">
+              </label>
+              <label class="field">
+                <span>Телефон</span>
+                <input id="scanPhone" type="tel" placeholder="+7 999 123-45-67">
+              </label>
+              <label class="field field-wide">
+                <span>Email</span>
+                <input id="scanEmail" type="email" placeholder="name@company.ru">
+              </label>
+            </div>
+            <div class="result-actions">
+              <button type="button" class="btn btn-primary" id="addContactBtn">Добавить в контакты</button>
+              <button type="button" class="btn btn-quiet" id="copyContactBtn">Копировать текст</button>
+            </div>
+            <div class="status success" id="contactSavedNote" hidden></div>
+            <details class="raw-ocr"><summary>Показать распознанный текст</summary><pre id="rawOcrText"></pre></details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
