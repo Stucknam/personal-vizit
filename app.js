@@ -983,7 +983,7 @@
   function makeVCardFile(contact) {
     const name = String(contact.name || '').trim() || 'contact';
     const vcard = buildVCard(contact);
-    return new File([vcard], `contact-${slugify(name, 'new')}.vcf`, { type: 'text/vcard;charset=utf-8' });
+    return new File([vcard], `contact-${slugify(name, 'new')}.vcf`, { type: 'text/vcard' });
   }
 
   function downloadVCard(contact) {
@@ -991,19 +991,11 @@
     downloadBlob(file, file.name);
   }
 
-  function isMobileBrowser() {
-    const ua = navigator.userAgent || '';
-    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
-    if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
-    return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  }
-
-  function canShareVCard(file) {
-    if (!isMobileBrowser()) return false;
+  function canShareFile(file) {
+    if (typeof navigator.share !== 'function') return false;
+    if (typeof navigator.canShare !== 'function') return true;
     try {
-      return typeof navigator.share === 'function'
-        && typeof navigator.canShare === 'function'
-        && navigator.canShare({ files: [file] });
+      return navigator.canShare({ files: [file] });
     } catch (error) {
       return false;
     }
@@ -1011,17 +1003,27 @@
 
   async function shareOrDownloadVCard(contact) {
     const file = makeVCardFile(contact);
-    if (canShareVCard(file)) {
-      try {
-        await navigator.share({ files: [file], title: 'Контакт: ' + (contact.name || 'визитка') });
-        return 'shared';
-      } catch (error) {
-        if (error && error.name === 'AbortError') return 'cancelled';
-        console.warn('Web Share недоступен, скачиваем .vcf:', error);
-      }
+    if (!window.isSecureContext) {
+      downloadBlob(file, file.name);
+      return { mode: 'downloaded', reason: 'insecure' };
     }
-    downloadBlob(file, file.name);
-    return 'downloaded';
+    if (typeof navigator.share !== 'function') {
+      downloadBlob(file, file.name);
+      return { mode: 'downloaded', reason: 'no-share' };
+    }
+    if (!canShareFile(file)) {
+      downloadBlob(file, file.name);
+      return { mode: 'downloaded', reason: 'files-unsupported' };
+    }
+    try {
+      await navigator.share({ files: [file], title: 'Контакт: ' + (contact.name || 'визитка') });
+      return { mode: 'shared' };
+    } catch (error) {
+      if (error && error.name === 'AbortError') return { mode: 'cancelled' };
+      console.warn('Web Share не сработал, скачиваем .vcf:', error);
+      downloadBlob(file, file.name);
+      return { mode: 'downloaded', reason: 'share-failed' };
+    }
   }
 
   function scanContact() {
@@ -1331,17 +1333,24 @@
         button.disabled = false;
       }
       const note = $('contactSavedNote');
-      if (result === 'shared') {
+      if (result.mode === 'shared') {
         note.textContent = 'Контакт передан в системное меню «Поделиться». Выберите «Контакты» или другое приложение и подтвердите сохранение.';
         note.className = 'status success';
         toast('Выберите «Контакты» в меню «Поделиться»');
-      } else if (result === 'cancelled') {
+      } else if (result.mode === 'cancelled') {
         note.textContent = 'Сохранение контакта отменено.';
         note.className = 'status';
         toast('Сохранение отменено');
       } else {
-        note.textContent = 'Файл .vcf скачан. На телефоне откройте его — откроется форма «Новый контакт», останется нажать «Сохранить».';
-        note.className = 'status success';
+        const reasons = {
+          insecure: 'Web Share работает только по HTTPS или на localhost',
+          'no-share': 'этот браузер не поддерживает Web Share',
+          'files-unsupported': 'этот браузер не умеет передавать .vcf через «Поделиться»',
+          'share-failed': 'системное меню «Поделиться» не открылось',
+        };
+        const reason = reasons[result.reason] || 'Web Share недоступен';
+        note.textContent = `Web Share недоступен: ${reason}. Файл .vcf скачан — откройте его на телефоне, чтобы добавить контакт.`;
+        note.className = 'status info';
         toast('Контакт .vcf скачан');
       }
       note.hidden = false;
